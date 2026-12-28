@@ -552,6 +552,7 @@ $('#f-save').onclick=async()=>{
   if(!x.supplier){w.innerHTML='<div class="warnbox r">חסר שם ספק.</div>';$('#f-supplier').focus();return}
   if(!x.paid&&!x.due){w.innerHTML='<div class="warnbox r">כתבו מתי הכסף יוצא (תאריך הצ\'ק או החיוב), או סמנו שהכסף כבר יצא.</div>';$('#f-due').focus();return}
   if(F.aiPending){w.innerHTML='<div class="warnbox">רגע, עוד קורא את החשבונית…</div>';return}
+  if(F.photoPending){w.innerHTML='<div class="warnbox">רגע, עוד שומר את התמונה…</div>';return}
   const d=findDup(x,F.id);
   if(d&&!F.confirmDup){F.confirmDup=true;w.innerHTML=`<div class="warnbox r"><b>נראה שהחשבונית הזאת כבר נרשמה:</b> ${esc(d.supplier)}, ${esc(money(d.amount))}, ${esc(dShow(d.date))}${d.docNo?', מס׳ '+esc(d.docNo):''}. אם זו בכל זאת חשבונית אחרת, לחצו שוב על אישור.</div>`;$('#f-save').textContent='זו חשבונית אחרת, לשמור';return}
   const rec={...x,id:F.id||'',vat:F.vat??'',items:F.items||[],imageId:F.imageId||'',by:F.by||S.me||'',dup:!!d,paidAt:x.paid?today():''};
@@ -887,12 +888,17 @@ async function handlePhoto(file,cv,q){
   let url;try{url=await scanFile(file,cv,q)}catch(e){try{url=file?await shrink(file):cv.toDataURL("image/jpeg",.82)}catch(x){toast('לא הצלחתי לפתוח את התמונה');return}}
   if(!url)return;
   openForm({},{preview:url,msg:S.hasKey?'שומר וקורא את החשבונית… זה לוקח כמה שניות. אפשר כבר להתחיל למלא.':'שומר את התמונה… מלאו את הפרטים מהחשבונית.',busy:true});
-  const f=F;f.aiPending=S.hasKey;
+  const f=F;f.aiPending=S.hasKey;f.photoPending=true;
+  // save the full scan and read a smaller copy at the same time (two requests in parallel)
+  const save=api('photo',{b64:url.split(',')[1],noai:S.hasKey}).then(r=>{f.imageId=r.imageId;f.photoPending=false;if(!S.hasKey&&F===f){$('#shotspin').hidden=true;$('#shotmsg').textContent='התמונה נשמרה. מלאו את הפרטים מהחשבונית.'}return r})
+    .catch(e=>{f.photoPending=false;if(F===f)$('#fwarn').innerHTML='<div class="warnbox">לא הצלחתי לשמור את התמונה. אפשר עדיין לשמור את הרשומה.</div>'});
+  if(!S.hasKey)return;
   try{
-    const r=await api('photo',{b64:url.split(',')[1]});
-    if(F!==f)return;f.imageId=r.imageId;f.aiPending=false;$('#shotspin').hidden=true;
+    const small=await smallCopy(url);
+    const r=await api('read',{b64:small.split(',')[1]});
+    if(F!==f)return;f.aiPending=false;$('#shotspin').hidden=true;
     const a=r.ai;
-    if(!a){$('#shotmsg').textContent=r.err==='nokey'?'התמונה נשמרה. מלאו את הפרטים מהחשבונית.':'התמונה נשמרה, אבל לא הצלחתי לקרוא אותה. מלאו את הפרטים ידנית.';return}
+    if(!a){$('#shotmsg').textContent='לא הצלחתי לקרוא את החשבונית. מלאו את הפרטים ידנית.';return}
     const put=(sel,v)=>{if(v!=null&&v!==''&&!$(sel).dataset.t)$(sel).value=v};
     put('#f-amount',a.total!=null?Math.abs(num(a.total)):null);put('#f-supplier',a.supplier);
     if(/^\d{4}-\d{2}-\d{2}$/.test(a.date||''))put('#f-date',a.date);put('#f-doc',a.docNo);
@@ -904,8 +910,11 @@ async function handlePhoto(file,cv,q){
     f.items=Array.isArray(a.items)?a.items.filter(i=>i&&i.name).slice(0,40).map(i=>({name:String(i.name),qty:i.qty==null?null:num(i.qty),unitPrice:i.unitPrice==null?null:num(i.unitPrice)})):[];showItems();
     $('#shotmsg').textContent=a.note?String(a.note):'קראתי את החשבונית. בדקו שהסכום נכון ואשרו.';
     const d=findDup(readForm(),null);if(d)$('#fwarn').innerHTML=`<div class="warnbox r"><b>שימו לב:</b> נראה שהחשבונית הזאת כבר נרשמה (${esc(d.supplier)}, ${esc(money(d.amount))}, ${esc(dShow(d.date))}).</div>`;
-  }catch(e){if(F!==f)return;f.aiPending=false;$('#shotspin').hidden=true;$('#shotmsg').textContent='לא הצלחתי לשמור את התמונה. אפשר עדיין למלא ולשמור את הרשומה.'}
+  }catch(e){if(F!==f)return;f.aiPending=false;$('#shotspin').hidden=true;$('#shotmsg').textContent='לא הצלחתי לקרוא את החשבונית. מלאו את הפרטים ידנית.'}
 }
+// a lighter copy for reading: 1600px is plenty for the AI and uploads 3-4x faster
+function smallCopy(url){return new Promise(ok=>{const im=new Image();im.onload=()=>{const s=Math.min(1,1600/Math.max(im.width,im.height));if(s>=1){ok(url);return}
+  const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.82))};im.onerror=()=>ok(url);im.src=url})}
 
 /* ---------- quick cash ---------- */
 $('#b-cash').onclick=()=>{$('#qtext').value='';$('#qsheet').hidden=false;setTimeout(()=>$('#qtext').focus(),50)};
