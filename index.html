@@ -604,7 +604,7 @@ var CV=null;
   s.onload=()=>{const c=window.cv;if(!c)return;
     const done=m=>{CV=m;window.dispatchEvent(new Event('cvready'))};
     const tryIt=()=>{try{const m=new c.Mat();m.delete();done(c)}catch(e){setTimeout(tryIt,150)}};tryIt()};
-  if(location.protocol!=='file:')document.head.appendChild(s)})();
+  if(location.protocol==='file:')return;let go=()=>{if(go){go=null;document.head.appendChild(s)}};window.addEventListener('mlready',()=>go&&go());setTimeout(()=>go&&go(),4000)})();
 function orderQ(p){// tl,tr,br,bl
   const s=p.map(a=>a[0]+a[1]),d=p.map(a=>a[0]-a[1]);
   return[p[s.indexOf(Math.min(...s))],p[d.indexOf(Math.max(...d))],p[s.indexOf(Math.max(...s))],p[d.indexOf(Math.min(...d))]]}
@@ -669,13 +669,13 @@ function cvEnhance(srcCanvas,mode){
   const m=cv.imread(srcCanvas),rgb=new cv.Mat();cv.cvtColor(m,rgb,cv.COLOR_RGBA2RGB);
   // background (paper colour + shadows) estimated at 1/8 size, then divided out
   const sm=new cv.Mat(),bg=new cv.Mat(),W=rgb.cols,H=rgb.rows,k=cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(9,9));
-  cv.resize(rgb,sm,new cv.Size(Math.max(8,W>>3),Math.max(8,H>>3)),0,0,cv.INTER_AREA);cv.dilate(sm,sm,k);cv.medianBlur(sm,sm,9);
+  cv.resize(rgb,sm,new cv.Size(Math.max(8,W>>3),Math.max(8,H>>3)),0,0,cv.INTER_AREA);cv.dilate(sm,sm,k);cv.medianBlur(sm,sm,15);cv.GaussianBlur(sm,sm,new cv.Size(0,0),3);
   cv.resize(sm,bg,new cv.Size(W,H),0,0,cv.INTER_LINEAR);
   const out=new cv.Mat();
-  if(mode==='bw'){const g=new cv.Mat(),gb=new cv.Mat();cv.cvtColor(rgb,g,cv.COLOR_RGB2GRAY);cv.cvtColor(bg,gb,cv.COLOR_RGB2GRAY);cv.divide(g,gb,g,255);
+  if(mode==='bw'){const g=new cv.Mat(),gb=new cv.Mat();cv.cvtColor(rgb,g,cv.COLOR_RGB2GRAY);cv.cvtColor(bg,gb,cv.COLOR_RGB2GRAY);cv.divide(g,gb,g,255);{const bl=new cv.Mat();cv.GaussianBlur(g,bl,new cv.Size(0,0),1.2);cv.addWeighted(g,1.6,bl,-.6,0,g);bl.delete()}
     g.convertTo(out,-1,2.7,-380);
     g.delete();gb.delete()}
-  else{cv.divide(rgb,bg,out,255);out.convertTo(out,-1,1.3,-62)}
+  else{cv.divide(rgb,bg,out,255);const bl=new cv.Mat();cv.GaussianBlur(out,bl,new cv.Size(0,0),1.2);cv.addWeighted(out,1.6,bl,-.6,0,out);bl.delete();out.convertTo(out,-1,1.35,-78)}
   cv.imshow(c,out);[m,rgb,sm,bg,k,out].forEach(z=>z.delete());return c}
 async function findQuad(src){if(ML){try{const q=await mlQuad(src);if(q)return q}catch(e){}}if(CV){try{return cvQuad(src)}catch(e){}}return src.videoWidth?null:detectQuad(src)}
 function doWarp(src,q){if(CV){try{return cvWarp(src,q)}catch(e){}}return warp(src,q)}
@@ -688,7 +688,7 @@ var ML=null;
   s.onload=async()=>{try{ort.env.wasm.wasmPaths=new URL('./',location.href).href;ort.env.wasm.numThreads=1;
     ML=await ort.InferenceSession.create('docaligner.onnx',{executionProviders:['wasm'],graphOptimizationLevel:'all'});window.dispatchEvent(new Event('mlready'))}catch(e){console.warn('ml',e);ML=null}};
   document.head.appendChild(s)})();
-window.__scan=()=>({mlQuad,cvQuad,findQuad});
+window.__scan=()=>({mlQuad,cvQuad,findQuad,preciseQuad,doWarp,doEnhance});
 async function mlQuad(src){
   const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height,N=256;
   const c=mlQuad.c||(mlQuad.c=document.createElement('canvas'));c.width=N;c.height=N;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,N,N);
@@ -704,6 +704,46 @@ async function mlQuad(src){
       for(const j of[px>0?i-1:-1,px<K-1?i+1:-1,py>0?i-K:-1,py<M-1?i+K:-1])if(j>=0&&!seen[j]&&h[o+j]>=.3){seen[j]=1;st.push(j)}}
     pts.push([sx/sw2*sw/K,sy/sw2*sh/M])}
   const q=orderQ(pts);return qArea(q)>sw*sh*.05?q:null}
+
+// second pass: run the model again on a crop around the page (more pixels per corner)
+async function mlRefine(src,q){
+  const W=src.width,H=src.height,xs=q.map(p=>p[0]),ys=q.map(p=>p[1]),mw=(Math.max(...xs)-Math.min(...xs))*.12,mh=(Math.max(...ys)-Math.min(...ys))*.12;
+  const x0=Math.max(0,Math.min(...xs)-mw),y0=Math.max(0,Math.min(...ys)-mh),x1=Math.min(W,Math.max(...xs)+mw),y1=Math.min(H,Math.max(...ys)+mh);
+  if((x1-x0)*(y1-y0)>W*H*.8)return q;
+  const c=document.createElement('canvas');c.width=Math.round(x1-x0);c.height=Math.round(y1-y0);c.getContext('2d').drawImage(src,x0,y0,c.width,c.height,0,0,c.width,c.height);
+  const r=await mlQuad(c);if(!r)return q;const D=Math.hypot(W,H),r2=r.map(p=>[p[0]+x0,p[1]+y0]);
+  return r2.every((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])<D*.06)?r2:q}
+// final touch: snap each side to the real paper edge (robust straight-line fit on edge pixels near the side)
+function edgeRefine(src,q){
+  if(!CV)return q;const cv=CV,W=src.width,H=src.height,s=Math.min(1,1400/Math.max(W,H)),w=Math.round(W*s),h=Math.round(H*s);
+  const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(src,0,0,w,h);
+  const m=cv.imread(c),g=new cv.Mat(),e=new cv.Mat();cv.cvtColor(m,g,cv.COLOR_RGBA2GRAY);cv.GaussianBlur(g,g,new cv.Size(5,5),0);cv.Canny(g,e,25,75);
+  const E=e.data,Q=q.map(p=>[p[0]*s,p[1]*s]),D=Math.hypot(w,h),band=D*.008,L=[];
+  for(let k=0;k<4;k++){const a=Q[k],b=Q[(k+1)%4],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
+    let P=[];const n=Math.round(len);
+    for(let t=Math.round(n*.06);t<n*.94;t++){const bx=a[0]+dx*t/n,by=a[1]+dy*t/n;
+      for(let o=-band;o<=band;o+=1){const x=Math.round(bx+nx*o),y=Math.round(by+ny*o);if(x>=0&&y>=0&&x<w&&y<h&&E[y*w+x]){P.push([x,y,o])}}}
+    if(P.length<len*.25){L.push(null);continue}
+    // outward direction = away from the page centre; pick the OUTERMOST line with enough support (paper edge, not a crease or printed frame)
+    const cx=(Q[0][0]+Q[1][0]+Q[2][0]+Q[3][0])/4,cy=(Q[0][1]+Q[1][1]+Q[2][1]+Q[3][1])/4,mxs=(a[0]+b[0])/2,mys=(a[1]+b[1])/2,sg=((mxs-cx)*nx+(mys-cy)*ny)>0?1:-1;
+    const B=Math.ceil(band),hist=new Float32Array(2*B+1);P.forEach(p=>{hist[Math.round(p[2]*sg)+B]++});
+    const sm=hist.map((_,i)=>(hist[i-1]||0)+hist[i]+(hist[i+1]||0));let pk=null;
+    for(let i=2*B;i>=0;i--){if(sm[i]>=len*.22&&sm[i]>=(sm[i-1]||0)&&sm[i]>=(sm[i+1]||0)){pk=i-B;break}}
+    if(pk===null){L.push(null);continue}
+    let S=P.filter(p=>Math.abs(p[2]*sg-pk)<=2.5);
+    let ln=null;
+    for(let it=0;it<3;it++){if(S.length<len*.2)break;
+      let mx=0,my=0;S.forEach(p=>{mx+=p[0];my+=p[1]});mx/=S.length;my/=S.length;let sxx=0,sxy=0,syy=0;S.forEach(p=>{const u=p[0]-mx,v=p[1]-my;sxx+=u*u;sxy+=u*v;syy+=v*v});
+      const th=.5*Math.atan2(2*sxy,sxx-syy);ln=[mx,my,Math.cos(th),Math.sin(th)];
+      S=S.filter(p=>Math.abs((p[0]-ln[0])*-ln[3]+(p[1]-ln[1])*ln[2])<1.8)}
+    if(!ln){L.push(null);continue}
+    {const off=p=>Math.abs((p[0]-ln[0])*-ln[3]+(p[1]-ln[1])*ln[2]);if(off(a)>band*1.3||off(b)>band*1.3){L.push(null);continue}}
+    L.push(ln)}
+  [m,g,e].forEach(z=>z.delete());
+  const X=(l1,l2)=>{const d=l1[2]*l2[3]-l1[3]*l2[2];if(Math.abs(d)<1e-6)return null;const t=((l2[0]-l1[0])*l2[3]-(l2[1]-l1[1])*l2[2])/d;return[l1[0]+t*l1[2],l1[1]+t*l1[3]]};
+  const out=Q.map((p,i)=>{const l1=L[(i+3)%4],l2=L[i];if(!l1||!l2)return p;const r=X(l1,l2);return r&&Math.hypot(r[0]-p[0],r[1]-p[1])<D*.013?r:p});
+  return out.map(p=>[p[0]/s,p[1]/s])}
+async function preciseQuad(src,q){try{if(ML)q=await mlRefine(src,q)}catch(e){}if(window.__edge){try{q=edgeRefine(src,q)}catch(e){}}return q}
 function fullQuad(src){const W=src.width,H=src.height;return[[0,0],[W,0],[W,H],[0,H]]}
 function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];
   for(let r=i+1;r<n;r++){const f=A[r][i]/A[i][i];for(let c=i;c<n;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i]}}
@@ -749,7 +789,7 @@ function scPos(){
 function scStep(k){$('#sc-crop').hidden=k!=='crop';$('#sc-done').hidden=k!=='done';$('#sc-busy').hidden=k!=='busy'}
 let scResolve=null;
 async function scanFile(file,cv,q0){
-  SC.src=cv||await loadSrc(file);const q=q0||await findQuad(SC.src);SC.q=q||fullQuad(SC.src);SC.mode='doc';
+  SC.src=cv||await loadSrc(file);let q=q0||await findQuad(SC.src);if(q)q=await preciseQuad(SC.src,q);SC.q=q||fullQuad(SC.src);SC.mode='doc';
   $('#scan').hidden=false;$('#sc-msg').textContent='גררו את 4 העיגולים לפינות של החשבונית';
   if(q0){scStep('busy');setTimeout(()=>{try{SC.out=doWarp(SC.src,SC.q);scShow();scStep('done')}catch(e){scStep('crop');requestAnimationFrame(scDraw)}},30)}
   else{scStep('crop');requestAnimationFrame(scDraw)}
@@ -805,10 +845,10 @@ async function lvTick(){
       try{q=detectQuad(c);if(q)q=q.map(p=>[p[0]/sc,p[1]/sc])}catch(e){}}
     const poly=$('#lv-poly'),svg=$('#lv-svg');
     if(q){LV.miss=0;if(LV.hist.length&&LV.hist[LV.hist.length-1].some((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])>Math.max(v.videoWidth,v.videoHeight)*.06))LV.hist=[];
-      LV.hist.push(q);if(LV.hist.length>5)LV.hist.shift();
+      LV.hist.push(q);if(LV.hist.length>(ML?3:5))LV.hist.shift();
       const sm=q.map((_,i)=>[0,1].map(k=>LV.hist.reduce((a,h)=>a+h[i][k],0)/LV.hist.length));LV.q=sm;
       poly.setAttribute('points',lvMap(sm).map(p=>p.join(',')).join(' '));
-      const D=Math.max(v.videoWidth,v.videoHeight),still=LV.hist.length>=5&&LV.hist.every(h=>h.every((p,i)=>Math.hypot(p[0]-sm[i][0],p[1]-sm[i][1])<D*.02));
+      const D=Math.max(v.videoWidth,v.videoHeight),still=LV.hist.length>=(ML?3:5)&&LV.hist.every(h=>h.every((p,i)=>Math.hypot(p[0]-sm[i][0],p[1]-sm[i][1])<D*.022));
       svg.classList.toggle('ok',still);$('#lv-shut').classList.toggle('ring',still);
       if(still&&LV.auto){$('#lv-msg').textContent='מצלם…';lvShoot(true);return}
       $('#lv-msg').textContent=still?'מעולה! לוחצים לצילום':'מחזיקים יציב…';
@@ -829,7 +869,7 @@ async function lvShoot(auto){
     c.getContext('2d').drawImage(v,0,0,c.width,c.height);q=vq?vq.map(p=>[p[0]*s,p[1]*s]):((await findQuad(c))||null)}
   // re-detect on the exact captured picture; keep it if it agrees with what the user saw
   try{const q2=ML?await mlQuad(c):(CV?cvQuad(c):null);if(q2&&(!q||q2.every((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])<Math.max(c.width,c.height)*.05)))q=q2}catch(e){}
-  closeLive();handleCanvas(c,q)}
+  closeLive();if(q){$('#scan').hidden=false;scStep('busy');q=await preciseQuad(c,q)}handleCanvas(c,q)}
 $('#lv-torch').onclick=()=>{LV.torch=!LV.torch;$('#lv-torch').setAttribute('aria-pressed',LV.torch);try{LV.track.applyConstraints({advanced:[{torch:LV.torch}]})}catch(e){}};
 $('#lv-shut').onclick=()=>lvShoot(false);
 $('#lv-x').onclick=closeLive;
