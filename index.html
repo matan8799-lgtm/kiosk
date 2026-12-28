@@ -152,6 +152,8 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .lv-shut.ring span{background:#34c759}
 .lv-side{min-width:84px;min-height:48px;border-radius:24px;border:2px solid #fff8;background:#0006;color:#fff;font-size:16px;font-weight:700}
 .lv-side[aria-pressed=false]{opacity:.55}
+#lv-torch[aria-pressed=true]{color:#ffd60a}
+.live.flash::after{content:'';position:absolute;inset:0;background:#fff;opacity:.7}
 .scan{position:fixed;inset:0;z-index:30;background:#0b1320;color:#fff;display:flex;flex-direction:column}
 .scan>div{flex:1;display:flex;flex-direction:column;min-height:0}
 .sc-top{flex:0 0 auto!important;flex-direction:row!important;align-items:center;justify-content:space-between;padding:10px 14px}
@@ -297,7 +299,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <div class="live" id="live" hidden role="dialog" aria-modal="true" aria-label="מצלמה">
   <video id="lv-v" playsinline muted autoplay></video>
   <svg class="lv-svg" id="lv-svg"><polygon id="lv-poly"/></svg>
-  <div class="lv-top"><button class="x" id="lv-x" aria-label="סגירה"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 6l12 12M18 6L6 18"/></svg></button><span id="lv-msg" aria-live="polite">מכוונים את המצלמה לחשבונית</span><span style="width:44px"></span></div>
+  <div class="lv-top"><button class="x" id="lv-x" aria-label="סגירה"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 6l12 12M18 6L6 18"/></svg></button><span id="lv-msg" aria-live="polite">מכוונים את המצלמה לחשבונית</span><button class="x" id="lv-torch" hidden aria-label="פנס" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 3h8l-2 6h3l-7 12 1-8H8z"/></svg></button></div>
   <div class="lv-bot"><button class="lv-side" id="lv-gal">גלריה</button><button class="lv-shut" id="lv-shut" aria-label="צילום"><span></span></button><button class="lv-side" id="lv-auto" aria-pressed="true">אוטומטי</button></div>
 </div>
 <div class="scan" id="scan" hidden role="dialog" aria-modal="true" aria-labelledby="sc-h">
@@ -755,10 +757,14 @@ const canLive=()=>!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia
 $('#b-photo').onclick=()=>{if(!canLive()){$('#cam').click();return}openLive()};
 async function openLive(){
   $('#live').hidden=false;$('#lv-msg').textContent='פותח מצלמה…';LV.auto=LS.get('auto')!=='0';$('#lv-auto').setAttribute('aria-pressed',LV.auto);
-  try{LV.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false})}
+  try{LV.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false})}
   catch(e){$('#live').hidden=true;toast('אין גישה למצלמה. אפשר לאשר מצלמה בהגדרות הדפדפן. בינתיים נפתחת המצלמה הרגילה.');setTimeout(()=>$('#cam').click(),50);return}
   const v=$('#lv-v');v.srcObject=LV.stream;try{await v.play()}catch(e){}
-  LV.hist=[];LV.busy=false;LV.on=true;$('#lv-msg').textContent='מכוונים את המצלמה לחשבונית';lvTick()}
+  LV.track=LV.stream.getVideoTracks()[0];LV.torch=false;
+  try{const cap=LV.track.getCapabilities?LV.track.getCapabilities():{};
+    if(cap.focusMode&&cap.focusMode.includes('continuous'))LV.track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+    $('#lv-torch').hidden=!cap.torch}catch(e){$('#lv-torch').hidden=true}
+  LV.hist=[];LV.miss=0;LV.busy=false;LV.on=true;LV.fb=false;clearTimeout(LV.fbT);LV.fbT=setTimeout(()=>LV.fb=true,8000);$('#lv-msg').textContent='מכוונים את המצלמה לחשבונית';lvTick()}
 function closeLive(){LV.on=false;clearTimeout(LV.t);if(LV.stream)LV.stream.getTracks().forEach(t=>t.stop());LV.stream=null;$('#lv-v').srcObject=null;$('#live').hidden=true}
 function lvMap(q){// video px -> screen px (object-fit:cover)
   const v=$('#lv-v'),W=v.clientWidth,H=v.clientHeight,s=Math.min(W/v.videoWidth,H/v.videoHeight),ox=(W-v.videoWidth*s)/2,oy=(H-v.videoHeight*s)/2;
@@ -768,11 +774,12 @@ function lvTick(){
   if(v.videoWidth&&!LV.busy){
     let q=null;
     if(CV){try{q=cvQuad(v)}catch(e){}}
+    else if(!LV.fb){$('#lv-msg').textContent='טוען את מנוע הסריקה…';LV.t=setTimeout(lvTick,200);return}
     else{const sc=Math.min(1,320/Math.max(v.videoWidth,v.videoHeight)),c=LV.small||(LV.small=document.createElement('canvas'));
       c.width=Math.round(v.videoWidth*sc);c.height=Math.round(v.videoHeight*sc);c.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0,c.width,c.height);
       try{q=detectQuad(c);if(q)q=q.map(p=>[p[0]/sc,p[1]/sc])}catch(e){}}
     const poly=$('#lv-poly'),svg=$('#lv-svg');
-    if(q){if(LV.hist.length&&LV.hist[LV.hist.length-1].some((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])>Math.max(v.videoWidth,v.videoHeight)*.06))LV.hist=[];
+    if(q){LV.miss=0;if(LV.hist.length&&LV.hist[LV.hist.length-1].some((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])>Math.max(v.videoWidth,v.videoHeight)*.06))LV.hist=[];
       LV.hist.push(q);if(LV.hist.length>5)LV.hist.shift();
       const sm=q.map((_,i)=>[0,1].map(k=>LV.hist.reduce((a,h)=>a+h[i][k],0)/LV.hist.length));LV.q=sm;
       poly.setAttribute('points',lvMap(sm).map(p=>p.join(',')).join(' '));
@@ -780,16 +787,25 @@ function lvTick(){
       svg.classList.toggle('ok',still);$('#lv-shut').classList.toggle('ring',still);
       if(still&&LV.auto){$('#lv-msg').textContent='מצלם…';lvShoot(true);return}
       $('#lv-msg').textContent=still?'מעולה! לוחצים לצילום':'מחזיקים יציב…';
-    }else{LV.hist=[];LV.q=null;poly.setAttribute('points','');svg.classList.remove('ok');$('#lv-shut').classList.remove('ring');$('#lv-msg').textContent='מכוונים את המצלמה לחשבונית (רקע כהה עוזר)'}
+    }else if(LV.q&&++LV.miss<5){/* keep the last frame for a moment, no flicker */}
+    else{LV.miss=0;LV.hist=[];LV.q=null;poly.setAttribute('points','');svg.classList.remove('ok');$('#lv-shut').classList.remove('ring');$('#lv-msg').textContent='מכוונים את המצלמה לחשבונית (רקע כהה עוזר)'}
   }
   LV.t=setTimeout(lvTick,CV?60:140)}
-function lvShoot(auto){
+async function lvShoot(auto){
   const v=$('#lv-v');if(!v.videoWidth||LV.busy)return;LV.busy=true;
-  const s=Math.min(1,2400/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');c.width=Math.round(v.videoWidth*s);c.height=Math.round(v.videoHeight*s);
-  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
-  const q=LV.q?LV.q.map(p=>[p[0]*s,p[1]*s]):(findQuad(c)||null);
   if(navigator.vibrate)navigator.vibrate(40);
+  $('#live').classList.add('flash');setTimeout(()=>$('#live').classList.remove('flash'),180);
+  const vw=v.videoWidth,vh=v.videoHeight,vq=LV.q;let c=null,q=null;
+  // full-resolution still photo where the browser allows it (sharper than a video frame)
+  if(window.ImageCapture&&LV.track){try{const b=await Promise.race([new ImageCapture(LV.track).takePhoto(),new Promise((_,no)=>setTimeout(()=>no(),2500))]);
+    c=await loadSrc(b);if(Math.abs(c.width/c.height-vw/vh)<.03){q=vq?vq.map(p=>[p[0]*c.width/vw,p[1]*c.height/vh]):null}else q=null;
+    if(!q)q=findQuad(c)}catch(e){c=null}}
+  if(!c){const s=Math.min(1,2600/Math.max(vw,vh));c=document.createElement('canvas');c.width=Math.round(vw*s);c.height=Math.round(vh*s);
+    c.getContext('2d').drawImage(v,0,0,c.width,c.height);q=vq?vq.map(p=>[p[0]*s,p[1]*s]):(findQuad(c)||null)}
+  // re-detect on the exact captured picture; keep it if it agrees with what the user saw
+  try{const q2=CV?cvQuad(c):null;if(q2&&(!q||q2.every((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])<Math.max(c.width,c.height)*.05)))q=q2}catch(e){}
   closeLive();handleCanvas(c,q)}
+$('#lv-torch').onclick=()=>{LV.torch=!LV.torch;$('#lv-torch').setAttribute('aria-pressed',LV.torch);try{LV.track.applyConstraints({advanced:[{torch:LV.torch}]})}catch(e){}};
 $('#lv-shut').onclick=()=>lvShoot(false);
 $('#lv-x').onclick=closeLive;
 $('#lv-gal').onclick=()=>{closeLive();$('#gal').click()};
