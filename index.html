@@ -3,7 +3,15 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#4fb3e8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#173a5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="תקציב ספקים">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
 <title>תקציב ספקים קיוסק</title>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -15,11 +23,18 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+html{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+button,a,[role=button],label,select{touch-action:manipulation}
+button,[role=button]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+button:not(.lv-shut):not(.hd):not(:disabled){transition:transform .1s ease-out,filter .1s}
+button:not(.lv-shut):not(.hd):not(:disabled):active{transform:scale(.97);filter:brightness(.94)}
+@media(prefers-reduced-motion:reduce){button:active{transform:none!important}}
+input,select,textarea{font-size:max(16px,1em)}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Rubik,system-ui,Arial,sans-serif;overflow-x:clip;padding-bottom:88px}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-.top{height:36px;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--sky);color:var(--skyink);font-size:14px;font-weight:600}
+.top{min-height:36px;padding-top:env(safe-area-inset-top)!important;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--sky);color:var(--skyink);font-size:14px;font-weight:600}
 .top span{flex:1}
 .hero{background:var(--sky);color:var(--skyink);padding:8px 16px 28px}
 .wrap{max-width:760px;margin:0 auto}
@@ -34,7 +49,7 @@ button{cursor:pointer}
 .bar{height:16px;border-radius:9px;background:rgb(255 255 255/.45);overflow:hidden;margin:16px 0 6px;position:relative}
 .bar i{display:block;height:100%;background:var(--skyink);border-radius:9px}
 .bar em{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--acc)}
-.barl{display:flex;justify-content:space-between;font-size:13px}
+.barl{display:flex;justify-content:space-between;font-size:15px}
 .pace{margin:18px auto 0;padding:14px 16px;border-radius:14px;display:flex;gap:12px;align-items:center;font-size:17px;line-height:1.4;background:var(--bg);color:var(--ink);max-width:560px}
 .dot{flex:none;width:18px;height:18px;border-radius:50%}
 .pace.g .dot{background:var(--good)}.pace.y .dot{background:#f5a400}.pace.r .dot{background:var(--bad)}
@@ -59,13 +74,13 @@ h3{font-size:18px;margin:18px 0 8px}
 .row .t small{color:var(--mute);font-size:14px}
 .row .amt{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:18px}
 .amt.plus{color:var(--good)}
-.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:20px;background:var(--warnbg);color:var(--warn);margin-inline-start:6px;font-weight:600}
+.tag{display:inline-block;font-size:14px;padding:1px 8px;border-radius:20px;background:var(--warnbg);color:var(--warn);margin-inline-start:6px;font-weight:600}
 .tag.red{background:var(--badbg);color:var(--bad)}
 .empty{padding:28px 16px;text-align:center;color:var(--mute);background:var(--card);border-radius:16px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .kpi{background:var(--card);border-radius:16px;padding:14px}
 .kpi small{display:block;color:var(--mute);font-size:14px}
-.kpi b{font-size:26px;font-variant-numeric:tabular-nums}
+.kpi b{font-size:clamp(20px,6.4vw,26px);font-variant-numeric:tabular-nums;white-space:nowrap}
 .hb{display:grid;gap:12px}
 .hr .hl{display:flex;justify-content:space-between;gap:8px;font-size:16px;flex-wrap:wrap}
 .hr .track{height:14px;border-radius:8px;background:var(--card);overflow:hidden;margin-top:4px;position:relative}
@@ -74,13 +89,13 @@ h3{font-size:18px;margin:18px 0 8px}
 .hr .track i.near{background:#f5a400}
 .hr .track em{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
 nav.tabs{position:fixed;bottom:0;inset-inline:0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:4px 4px calc(4px + env(safe-area-inset-bottom));z-index:5}
-nav.tabs button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px;padding:6px 0;min-height:56px;color:var(--mute);border-radius:12px}
+nav.tabs button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:14px;padding:6px 0;min-height:58px;color:var(--mute);border-radius:12px}
 nav.tabs button[aria-current=page]{color:var(--ink);background:var(--card);font-weight:600}
 nav.tabs svg{width:24px;height:24px}
 section[hidden]{display:none}
 .sheet{position:fixed;inset:0;z-index:10;background:rgb(5 15 30/.55);display:flex;align-items:flex-end;justify-content:center}
 .sheet[hidden]{display:none}
-.panel{background:var(--bg);width:100%;max-width:640px;max-height:94vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom))}
+.panel{background:var(--bg);width:100%;max-width:640px;max-height:94vh;max-height:94dvh;overscroll-behavior:contain;overflow:auto;border-radius:22px 22px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom))}
 .ph{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .ph h2{margin:0;flex:1}
 .x{width:44px;height:44px;border-radius:50%;border:0;background:var(--card);font-size:22px}
@@ -122,14 +137,14 @@ section[hidden]{display:none}
 .pay .amt{font-weight:700;font-size:18px;white-space:nowrap}
 .stat{padding:2px 10px;border-radius:20px;font-size:14px;font-weight:600}
 .stat.r{background:var(--badbg);color:var(--bad)}.stat.y{background:var(--warnbg);color:var(--warn)}.stat.g{background:var(--goodbg);color:var(--good)}
-.capin{width:130px;min-height:44px;border:2px solid var(--line);border-radius:10px;padding:6px 8px;background:var(--bg)}
+.capin{width:130px;font-size:16px;min-height:44px;border:2px solid var(--line);border-radius:10px;padding:6px 8px;background:var(--bg)}
 .setrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
-.banner{background:var(--warnbg);padding:10px 16px;text-align:center;font-size:15px}
+.banner{background:var(--warnbg);padding:10px 16px;text-align:center;font-size:16px;font-weight:600}
 .banner[hidden]{display:none}
 </style>
 <style>
 .gate[hidden]{display:none}
-.gate{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--sky);color:var(--skyink)}
+.gate{min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:24px;background:var(--sky);color:var(--skyink)}
 .gate .card{background:var(--bg);color:var(--ink);border-radius:22px;padding:24px;max-width:420px;width:100%;text-align:center}
 .gate h1{font-size:28px;margin:0 0 8px}
 .gate input{width:100%;min-height:56px;font-size:28px;text-align:center;letter-spacing:8px;border:2px solid var(--line);border-radius:14px;background:var(--bg);margin:12px 0}
@@ -384,10 +399,15 @@ const EXEC='https://script.google.com/macros/s/AKfycbxnArxbdvCzMLWp6w14P8gY-fYGv
 const GS=!!(window.google&&google.script&&google.script.run);
 function call(pin,action,arg){
   if(GS)return new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no).api(pin,action,arg??null));
-  return fetch(EXEC,{method:'POST',body:JSON.stringify({pin,action,arg:arg??null}),redirect:'follow'}).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.err);return j.r})}
-function api(action,arg){return call(S.pin,action,arg).catch(e=>{if(String(e&&e.message||e)==='Error: PIN'||String(e&&e.message||e)==='PIN'){LS.set('pin','');location.reload()}throw e})}
-function take(d){if(!d)return;S.entries=d.entries||[];S.sales=d.sales||[];S.cfg=Object.assign({budget:130000,overrides:{},caps:{},supCat:{}},d.cfg||{});S.hasKey=!!d.hasKey;S.sheetUrl=d.sheetUrl||'';S.packs=d.packs||{};S.zLast=d.zLast||'';S.loaded=true;S.at=Date.now();$('#conn').hidden=true;render();renderPacks();setTimeout(autoPack,1500)}
-async function refresh(quiet){try{take(await api('load'))}catch(e){if(!quiet){$('#conn').hidden=false;$('#conn').textContent='אין חיבור כרגע. בודק שוב בעוד רגע…'}}}
+  const once=()=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),action==='load'||action==='hello'?25000:90000);
+    return fetch(EXEC,{method:'POST',body:JSON.stringify({pin,action,arg:arg??null}),redirect:'follow',signal:c.signal}).finally(()=>clearTimeout(t)).then(r=>r.json()).then(j=>{if(!j.ok)throw Object.assign(new Error(j.err),{srv:1});return j.r})};
+  // reads are safe to repeat: one quiet retry when the line drops for a moment
+  return once().catch(e=>{if(e.srv||!['load','hello','image','read'].includes(action))throw e;return new Promise(r=>setTimeout(r,1200)).then(once)})}
+function api(action,arg){return call(S.pin,action,arg).catch(e=>{if(String(e&&e.message||e)==='Error: PIN'||String(e&&e.message||e)==='PIN'){LS.set('pin','');try{localStorage.removeItem('kb_data')}catch(x){}location.reload()}throw e})}
+function take(d,cached){if(!d)return;if(!cached){try{localStorage.setItem('kb_data',JSON.stringify(d))}catch(e){}}S.entries=d.entries||[];S.sales=d.sales||[];S.cfg=Object.assign({budget:130000,overrides:{},caps:{},supCat:{}},d.cfg||{});S.hasKey=!!d.hasKey;S.sheetUrl=d.sheetUrl||'';S.packs=d.packs||{};S.zLast=d.zLast||'';S.loaded=true;S.at=cached?0:Date.now();if(!cached)$('#conn').hidden=true;render();renderPacks();if(!cached)setTimeout(autoPack,1500)}
+async function refresh(quiet){try{take(await api('load'))}catch(e){if(!quiet||S.cachedView){$('#conn').hidden=false;$('#conn').textContent=S.cachedView?'אין חיבור כרגע. מוצגים הנתונים מהפעם הקודמת.':'אין חיבור כרגע. בודק שוב בעוד רגע…'}}finally{S.cachedView=false}}
+addEventListener('offline',()=>{$('#conn').hidden=false;$('#conn').textContent='אין אינטרנט כרגע. אפשר להסתכל, אבל שמירה תעבוד רק כשהחיבור יחזור.'});
+addEventListener('online',()=>{$('#conn').hidden=true;if(!$('#app').hidden)refresh(true)});
 
 /* ---------- calculations ---------- */
 const budgetOf=m=>num(S.cfg.overrides?.[m]??S.cfg.budget)||130000;
@@ -980,7 +1000,8 @@ function autoPack(){if(autoPackTried||!S.loaded)return;autoPackTried=true;const 
 
 /* ---------- boot ---------- */
 function startApp(){$('#whoGate').hidden=true;$('#pinGate').hidden=true;$('#app').hidden=false;render();
-  if(!S.loaded){$('#loading').hidden=false;refresh().finally(()=>$('#loading').hidden=true)}}
+  if(!S.loaded){let c=null;try{c=JSON.parse(localStorage.getItem('kb_data')||'null')}catch(e){}
+    if(c){take(c,true);S.cachedView=true;refresh(true)}else{$('#loading').hidden=false;refresh().finally(()=>$('#loading').hidden=true)}}}
 document.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{S.me=b.dataset.who;LS.set('who',S.me);startApp()});
 $('#whoGo').onclick=()=>{const v=$('#whoOther').value.trim();if(!v){$('#whoOther').focus();return}S.me=v;LS.set('who',v);startApp()};
 function afterPin(){if(!S.me){$('#pinGate').hidden=true;$('#whoGate').hidden=false}else startApp()}
@@ -988,8 +1009,10 @@ $('#pinGo').onclick=async()=>{const p=$('#pinIn').value.trim();$('#pinErr').text
   try{const r=await call(p,'hello',null);
     if(r.ok){S.pin=p;LS.set('pin',p);afterPin()}else $('#pinErr').textContent='הקוד לא נכון. נסו שוב.'}catch(e){$('#pinErr').textContent='אין חיבור. נסו שוב.'}};
 $('#pinIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('#pinGo').click()});
-call(S.pin,'hello',null).then(r=>{$('#loading').hidden=true;if(r.ok)afterPin();else{$('#pinGate').hidden=false;$('#pinIn').focus()}})
+if(S.pin&&S.me&&localStorage.getItem('kb_data')){$('#loading').hidden=true;startApp()}
+else call(S.pin,'hello',null).then(r=>{$('#loading').hidden=true;if(r.ok)afterPin();else{$('#pinGate').hidden=false;$('#pinIn').focus()}})
   .catch(()=>{$('#loading').hidden=true;$('#pinGate').hidden=false;$('#pinErr').textContent='אין חיבור. רעננו את הדף.'});
+if(!GS&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(()=>{if(!document.hidden&&!$('#app').hidden&&$('#sheet').hidden)refresh(true)},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('#app').hidden&&Date.now()-(S.at||0)>20000)refresh(true)});
 }
