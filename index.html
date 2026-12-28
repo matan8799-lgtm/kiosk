@@ -677,9 +677,33 @@ function cvEnhance(srcCanvas,mode){
     g.delete();gb.delete()}
   else{cv.divide(rgb,bg,out,255);out.convertTo(out,-1,1.3,-62)}
   cv.imshow(c,out);[m,rgb,sm,bg,k,out].forEach(z=>z.delete());return c}
-function findQuad(src){if(CV){try{return cvQuad(src)}catch(e){}}return src.videoWidth?null:detectQuad(src)}
+async function findQuad(src){if(ML){try{const q=await mlQuad(src);if(q)return q}catch(e){}}if(CV){try{return cvQuad(src)}catch(e){}}return src.videoWidth?null:detectQuad(src)}
 function doWarp(src,q){if(CV){try{return cvWarp(src,q)}catch(e){}}return warp(src,q)}
 function doEnhance(c,mode){if(CV){try{return cvEnhance(c,mode)}catch(e){}}return enhance(c,mode)}
+/* ---------- AI corner finder (DocAligner LCNet100, Apache-2.0, runs on the phone) ---------- */
+var ML=null;
+(function loadML(){
+  if(location.protocol==='file:'||window.self!==window.top)return;
+  const s=document.createElement('script');s.src='ort.wasm.min.js';s.async=true;
+  s.onload=async()=>{try{ort.env.wasm.wasmPaths=new URL('./',location.href).href;ort.env.wasm.numThreads=1;
+    ML=await ort.InferenceSession.create('docaligner.onnx',{executionProviders:['wasm'],graphOptimizationLevel:'all'});window.dispatchEvent(new Event('mlready'))}catch(e){console.warn('ml',e);ML=null}};
+  document.head.appendChild(s)})();
+window.__scan=()=>({mlQuad,cvQuad,findQuad});
+async function mlQuad(src){
+  const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height,N=256;
+  const c=mlQuad.c||(mlQuad.c=document.createElement('canvas'));c.width=N;c.height=N;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,N,N);
+  const d=x.getImageData(0,0,N,N).data,t=new Float32Array(3*N*N),P=N*N;
+  for(let i=0;i<P;i++){t[i]=d[i*4+2]/255;t[P+i]=d[i*4+1]/255;t[2*P+i]=d[i*4]/255}// BGR, CHW
+  const out=await ML.run({img:new ort.Tensor('float32',t,[1,3,N,N])});const hm=out.heatmap,M=hm.dims[2],K=hm.dims[3],h=hm.data;
+  const pts=[];
+  for(let k=0;k<4;k++){const o=k*M*K;let best=-1,bi=0;for(let i=0;i<M*K;i++)if(h[o+i]>best){best=h[o+i];bi=i}
+    if(best<.3)return null;
+    // grow the blob around the peak, then take its heat-weighted centre
+    const seen=new Uint8Array(M*K),st=[bi];seen[bi]=1;let sx=0,sy=0,sw2=0;
+    while(st.length){const i=st.pop(),v=h[o+i],px=i%K,py=(i/K)|0;sx+=v*(px+.5);sy+=v*(py+.5);sw2+=v;
+      for(const j of[px>0?i-1:-1,px<K-1?i+1:-1,py>0?i-K:-1,py<M-1?i+K:-1])if(j>=0&&!seen[j]&&h[o+j]>=.3){seen[j]=1;st.push(j)}}
+    pts.push([sx/sw2*sw/K,sy/sw2*sh/M])}
+  const q=orderQ(pts);return qArea(q)>sw*sh*.05?q:null}
 function fullQuad(src){const W=src.width,H=src.height;return[[0,0],[W,0],[W,H],[0,H]]}
 function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];
   for(let r=i+1;r<n;r++){const f=A[r][i]/A[i][i];for(let c=i;c<n;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i]}}
@@ -725,7 +749,7 @@ function scPos(){
 function scStep(k){$('#sc-crop').hidden=k!=='crop';$('#sc-done').hidden=k!=='done';$('#sc-busy').hidden=k!=='busy'}
 let scResolve=null;
 async function scanFile(file,cv,q0){
-  SC.src=cv||await loadSrc(file);const q=q0||findQuad(SC.src);SC.q=q||fullQuad(SC.src);SC.mode='doc';
+  SC.src=cv||await loadSrc(file);const q=q0||await findQuad(SC.src);SC.q=q||fullQuad(SC.src);SC.mode='doc';
   $('#scan').hidden=false;$('#sc-msg').textContent='גררו את 4 העיגולים לפינות של החשבונית';
   if(q0){scStep('busy');setTimeout(()=>{try{SC.out=doWarp(SC.src,SC.q);scShow();scStep('done')}catch(e){scStep('crop');requestAnimationFrame(scDraw)}},30)}
   else{scStep('crop');requestAnimationFrame(scDraw)}
@@ -742,7 +766,7 @@ function scShow(){const c=doEnhance(SC.out,SC.mode),p=$('#sc-prev');p.width=c.wi
     h.addEventListener('pointerup',()=>h.classList.remove('on'));
     h.addEventListener('keydown',e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!k)return;e.preventDefault();const s=10/SC.r;SC.q[i]=[SC.q[i][0]+k[0]*s,SC.q[i][1]+k[1]*s];scPos()})});
   addEventListener('resize',()=>{if(!$('#scan').hidden&&!$('#sc-crop').hidden)scDraw()});
-  $('#sc-rot').onclick=()=>{SC.src=rot90(SC.src);SC.q=findQuad(SC.src)||fullQuad(SC.src);scDraw()};
+  $('#sc-rot').onclick=async()=>{SC.src=rot90(SC.src);SC.q=(await findQuad(SC.src))||fullQuad(SC.src);scDraw()};
   $('#sc-all').onclick=()=>{SC.q=fullQuad(SC.src);scPos()};
   $('#sc-x').onclick=()=>scClose(null);
   $('#sc-go').onclick=()=>{scStep('busy');setTimeout(()=>{try{SC.out=doWarp(SC.src,SC.q);scShow();scStep('done')}catch(e){scStep('crop');toast('לא הצלחתי לסרוק. נסו שוב או לחצו "כל התמונה"')}},30)};
@@ -769,12 +793,13 @@ function closeLive(){LV.on=false;clearTimeout(LV.t);if(LV.stream)LV.stream.getTr
 function lvMap(q){// video px -> screen px (object-fit:cover)
   const v=$('#lv-v'),W=v.clientWidth,H=v.clientHeight,s=Math.min(W/v.videoWidth,H/v.videoHeight),ox=(W-v.videoWidth*s)/2,oy=(H-v.videoHeight*s)/2;
   return q.map(p=>[ox+p[0]*s,oy+p[1]*s])}
-function lvTick(){
+async function lvTick(){
   if(!LV.on)return;const v=$('#lv-v');
   if(v.videoWidth&&!LV.busy){
     let q=null;
-    if(CV){try{q=cvQuad(v)}catch(e){}}
-    else if(!LV.fb){$('#lv-msg').textContent='טוען את מנוע הסריקה…';LV.t=setTimeout(lvTick,200);return}
+    if(ML){try{q=await mlQuad(v)}catch(e){}if(!LV.on||LV.busy)return}
+    else if(CV){try{q=cvQuad(v)}catch(e){}}
+    else if(!LV.fb){$('#lv-msg').textContent='טוען את מנוע הסריקה… (רק בפעם הראשונה)';LV.t=setTimeout(lvTick,200);return}
     else{const sc=Math.min(1,320/Math.max(v.videoWidth,v.videoHeight)),c=LV.small||(LV.small=document.createElement('canvas'));
       c.width=Math.round(v.videoWidth*sc);c.height=Math.round(v.videoHeight*sc);c.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0,c.width,c.height);
       try{q=detectQuad(c);if(q)q=q.map(p=>[p[0]/sc,p[1]/sc])}catch(e){}}
@@ -790,7 +815,7 @@ function lvTick(){
     }else if(LV.q&&++LV.miss<5){/* keep the last frame for a moment, no flicker */}
     else{LV.miss=0;LV.hist=[];LV.q=null;poly.setAttribute('points','');svg.classList.remove('ok');$('#lv-shut').classList.remove('ring');$('#lv-msg').textContent='מכוונים את המצלמה לחשבונית (רקע כהה עוזר)'}
   }
-  LV.t=setTimeout(lvTick,CV?60:140)}
+  LV.t=setTimeout(lvTick,ML?30:CV?60:140)}
 async function lvShoot(auto){
   const v=$('#lv-v');if(!v.videoWidth||LV.busy)return;LV.busy=true;
   if(navigator.vibrate)navigator.vibrate(40);
@@ -799,11 +824,11 @@ async function lvShoot(auto){
   // full-resolution still photo where the browser allows it (sharper than a video frame)
   if(window.ImageCapture&&LV.track){try{const b=await Promise.race([new ImageCapture(LV.track).takePhoto(),new Promise((_,no)=>setTimeout(()=>no(),2500))]);
     c=await loadSrc(b);if(Math.abs(c.width/c.height-vw/vh)<.03){q=vq?vq.map(p=>[p[0]*c.width/vw,p[1]*c.height/vh]):null}else q=null;
-    if(!q)q=findQuad(c)}catch(e){c=null}}
+    if(!q)q=await findQuad(c)}catch(e){c=null}}
   if(!c){const s=Math.min(1,2600/Math.max(vw,vh));c=document.createElement('canvas');c.width=Math.round(vw*s);c.height=Math.round(vh*s);
-    c.getContext('2d').drawImage(v,0,0,c.width,c.height);q=vq?vq.map(p=>[p[0]*s,p[1]*s]):(findQuad(c)||null)}
+    c.getContext('2d').drawImage(v,0,0,c.width,c.height);q=vq?vq.map(p=>[p[0]*s,p[1]*s]):((await findQuad(c))||null)}
   // re-detect on the exact captured picture; keep it if it agrees with what the user saw
-  try{const q2=CV?cvQuad(c):null;if(q2&&(!q||q2.every((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])<Math.max(c.width,c.height)*.05)))q=q2}catch(e){}
+  try{const q2=ML?await mlQuad(c):(CV?cvQuad(c):null);if(q2&&(!q||q2.every((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])<Math.max(c.width,c.height)*.05)))q=q2}catch(e){}
   closeLive();handleCanvas(c,q)}
 $('#lv-torch').onclick=()=>{LV.torch=!LV.torch;$('#lv-torch').setAttribute('aria-pressed',LV.torch);try{LV.track.applyConstraints({advanced:[{torch:LV.torch}]})}catch(e){}};
 $('#lv-shut').onclick=()=>lvShoot(false);
