@@ -35,7 +35,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .top{min-height:36px;padding-top:env(safe-area-inset-top)!important;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--sky);color:var(--skyink);font-size:14px;font-weight:600}
-.top span{flex:1}
+.top span{flex:1}.top .sync{flex:none;background:rgb(255 255 255/.85);color:#10223a;border-radius:20px;padding:0 10px;font-size:14px;font-weight:600}
+.tag.wait{background:var(--card);color:var(--mute)}
 .hero{background:var(--sky);color:var(--skyink);padding:8px 16px 28px}
 .wrap{max-width:760px;margin:0 auto}
 .mnav{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -95,6 +96,10 @@ nav.tabs svg{width:24px;height:24px}
 section[hidden]{display:none}
 .sheet{position:fixed;inset:0;z-index:10;background:rgb(5 15 30/.55);display:flex;align-items:flex-end;justify-content:center}
 .sheet[hidden]{display:none}
+.sheet:not([hidden]){animation:fadein .2s ease-out}.sheet:not([hidden]) .panel{animation:sheetup .32s cubic-bezier(.32,.72,0,1)}
+@keyframes fadein{from{background:rgb(5 15 30/0)}}@keyframes sheetup{from{transform:translateY(100%)}}
+.toast:not([hidden]){animation:toastin .22s cubic-bezier(.23,1,.32,1)}@keyframes toastin{from{opacity:0;transform:translateY(12px) scale(.97)}}
+@media(prefers-reduced-motion:reduce){.sheet:not([hidden]),.sheet:not([hidden]) .panel,.toast:not([hidden]){animation:none}}
 .panel{background:var(--bg);width:100%;max-width:640px;max-height:94vh;max-height:94dvh;overscroll-behavior:contain;overflow:auto;border-radius:22px 22px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom))}
 .ph{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .ph h2{margin:0;flex:1}
@@ -215,7 +220,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 </div></div>
 
 <div id="app" hidden>
-<div class="top"><span>תקציב ספקים · קיוסק</span><button class="link" id="refresh" style="color:inherit;min-height:36px;padding:0 6px">רענון</button></div>
+<div class="top"><span>תקציב ספקים · קיוסק</span><span class="sync" id="sync" role="status" hidden></span><button class="link" id="refresh" style="color:inherit;min-height:36px;padding:0 6px">רענון</button></div>
 <div class="banner" id="conn" hidden></div>
 
 <section id="v-home">
@@ -398,16 +403,44 @@ function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTim
 const EXEC='https://script.google.com/macros/s/AKfycbxnArxbdvCzMLWp6w14P8gY-fYGvyUHm_NU5I28uqhGGxjGe_36FfuCutyPNoqijIQt/exec';
 const GS=!!(window.google&&google.script&&google.script.run);
 function call(pin,action,arg){
-  if(GS)return new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no).api(pin,action,arg??null));
+  if(GS)return new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(e=>no(Object.assign(e instanceof Error?e:new Error(String(e)),{srv:1}))).api(pin,action,arg??null));
   const once=()=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),action==='load'||action==='hello'?25000:90000);
     return fetch(EXEC,{method:'POST',body:JSON.stringify({pin,action,arg:arg??null}),redirect:'follow',signal:c.signal}).finally(()=>clearTimeout(t)).then(r=>r.json()).then(j=>{if(!j.ok)throw Object.assign(new Error(j.err),{srv:1});return j.r})};
   // reads are safe to repeat: one quiet retry when the line drops for a moment
   return once().catch(e=>{if(e.srv||!['load','hello','image','read'].includes(action))throw e;return new Promise(r=>setTimeout(r,1200)).then(once)})}
 function api(action,arg){return call(S.pin,action,arg).catch(e=>{if(String(e&&e.message||e)==='Error: PIN'||String(e&&e.message||e)==='PIN'){LS.set('pin','');try{localStorage.removeItem('kb_data')}catch(x){}location.reload()}throw e})}
-function take(d,cached){if(!d)return;if(!cached){try{localStorage.setItem('kb_data',JSON.stringify(d))}catch(e){}}S.entries=d.entries||[];S.sales=d.sales||[];S.cfg=Object.assign({budget:130000,overrides:{},caps:{},supCat:{}},d.cfg||{});S.hasKey=!!d.hasKey;S.sheetUrl=d.sheetUrl||'';S.packs=d.packs||{};S.zLast=d.zLast||'';S.loaded=true;S.at=cached?0:Date.now();if(!cached)$('#conn').hidden=true;render();renderPacks();if(!cached)setTimeout(autoPack,1500)}
-async function refresh(quiet){try{take(await api('load'))}catch(e){if(!quiet||S.cachedView){$('#conn').hidden=false;$('#conn').textContent=S.cachedView?'אין חיבור כרגע. מוצגים הנתונים מהפעם הקודמת.':'אין חיבור כרגע. בודק שוב בעוד רגע…'}}finally{S.cachedView=false}}
-addEventListener('offline',()=>{$('#conn').hidden=false;$('#conn').textContent='אין אינטרנט כרגע. אפשר להסתכל, אבל שמירה תעבוד רק כשהחיבור יחזור.'});
-addEventListener('online',()=>{$('#conn').hidden=true;if(!$('#app').hidden)refresh(true)});
+function take(d,cached){if(!d)return;if(!cached){try{localStorage.setItem('kb_data',JSON.stringify(d))}catch(e){}}S.entries=d.entries||[];S.sales=d.sales||[];S.cfg=Object.assign({budget:130000,overrides:{},caps:{},supCat:{}},d.cfg||{});S.hasKey=!!d.hasKey;S.sheetUrl=d.sheetUrl||'';S.packs=d.packs||{};S.zLast=d.zLast||'';OUT.forEach(applyOp);S.loaded=true;S.at=cached?0:Date.now();if(!cached)$('#conn').hidden=true;render();renderPacks();if(!cached)setTimeout(autoPack,1500)}
+async function refresh(quiet){if(flushing)return;try{const d=await api('load');if(!flushing)take(d)}catch(e){if(!quiet||S.cachedView){$('#conn').hidden=false;$('#conn').textContent=S.cachedView?'אין חיבור כרגע. מוצגים הנתונים מהפעם הקודמת.':'אין חיבור כרגע. בודק שוב בעוד רגע…'}}finally{S.cachedView=false}}
+/* ---------- outbox: a change shows at once and is sent in the background. It survives no signal and closing the app. ---------- */
+const IDB={db:null,open(){return this.db||(this.db=new Promise((ok,no)=>{const r=indexedDB.open('kiosk',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}))},
+  async get(k){const d=await this.open();return new Promise(ok=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(undefined)})},
+  async set(k,v){const d=await this.open();return new Promise(ok=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>ok();t.onerror=()=>ok()})}};
+var OUT=[];const WAIT=new Map();
+const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+const outReady=(async()=>{try{OUT=(await IDB.get('out'))||[]}catch(e){OUT=[]}})();
+function outSave(){return IDB.set('out',OUT).catch(()=>{})}
+function applyOp(o){const a=o.arg;
+  if(o.op==='saveEntry'){const e={...a,month:a.date.slice(0,7),amount:num(a.amount),updatedAt:new Date(o.t).toISOString()},i=S.entries.findIndex(x=>x.id===e.id);if(i>=0)S.entries[i]={...S.entries[i],...e};else S.entries.push({...e,createdAt:o.t})}
+  else if(o.op==='deleteEntry')S.entries=S.entries.filter(x=>x.id!==a);
+  else if(o.op==='markPaid'){const x=S.entries.find(x=>x.id===a);if(x){x.paid=true;x.paidAt=x.paidAt||today()}}
+  else if(o.op==='saveSale'){const i=S.sales.findIndex(x=>x.date===a.date),v={...a,month:a.date.slice(0,7)};if(i>=0)S.sales[i]=v;else S.sales.push(v)}}
+function waiting(id){return OUT.some(o=>o.op==='saveEntry'&&o.arg.id===id)}
+function queue(op,arg,extra,photoP){const o={k:uid(),op,arg,t:Date.now(),...(extra||{})};if(photoP)WAIT.set(o.k,photoP);OUT.push(o);applyOp(o);outSave();render();renderSync();flush();return o}
+function renderSync(){const el=$('#sync');if(!el)return;el.hidden=!OUT.length;el.textContent=OUT.length?(navigator.onLine===false?'⏸ ':'⟳ ')+OUT.length+' ממתינים לשליחה':''}
+let flushing=false,flushT=0;
+window.__kb=()=>({S,OUT,flushing,flush,stop:()=>clearTimeout(flushT)});
+async function flush(){if(flushing||!OUT.length)return;flushing=true;clearTimeout(flushT);let last=null;
+  try{while(OUT.length){const o=OUT[0];
+      if(o.op==='saveEntry'&&!o.arg.imageId&&(WAIT.has(o.k)||o.photo)){let id='';
+        if(WAIT.has(o.k)){try{id=(await WAIT.get(o.k))?.imageId||''}catch(e){}}
+        if(!id&&o.photo){try{id=(await api('photo',{b64:o.photo,noai:true})).imageId||''}catch(e){if(!e.srv)throw e}}
+        o.arg.imageId=id;delete o.photo;WAIT.delete(o.k);await outSave()}
+      try{last=await api(o.op,o.arg)}catch(e){if(!e.srv||/PIN/.test(e.message))throw e;toast('שמירה אחת נדחתה בשרת. בדקו את הרשומה.')}
+      OUT.shift();await outSave();renderSync()}}
+  catch(e){flushT=setTimeout(flush,15000)}
+  finally{flushing=false;if(last)take(last);renderSync()}}
+addEventListener('offline',()=>{$('#conn').hidden=false;$('#conn').textContent='אין אינטרנט כרגע. אפשר להמשיך לעבוד כרגיל, הכל יישלח לבד כשהחיבור יחזור.';renderSync()});
+addEventListener('online',()=>{$('#conn').hidden=true;renderSync();flush();if(!$('#app').hidden&&!OUT.length)refresh(true)});
 
 /* ---------- calculations ---------- */
 const budgetOf=m=>num(S.cfg.overrides?.[m]??S.cfg.budget)||130000;
@@ -476,7 +509,7 @@ function renderHome(){
 function rowHTML(e){
   const cr=e.type==='credit',ini=esc((e.supplier||'?').trim().charAt(0));
   const meta=[dShow(e.date),TYPES[e.type]&&e.type!=='invoice'?TYPES[e.type]:'',METHODS[e.method]||'',e.by].filter(Boolean).map(esc).join(' · ');
-  const tags=(!e.paid&&!cr?`<span class="tag">${e.due?'יוצא '+esc(dShow(e.due)):'לא שולם'}</span>`:'')+(e.dup?'<span class="tag red">כפילות?</span>':'');
+  const tags=(!e.paid&&!cr?`<span class="tag">${e.due?'יוצא '+esc(dShow(e.due)):'לא שולם'}</span>`:'')+(e.dup?'<span class="tag red">כפילות?</span>':'')+(waiting(e.id)?'<span class="tag wait">עוד לא נשלח</span>':'');
   return `<button class="row" data-id="${esc(e.id)}"><span class="ic">${ini}</span><span class="t"><b>${esc(e.supplier||'ללא שם')}${tags}</b><small>${meta}</small></span><span class="amt${cr?' plus':''}">${cr?'+':''}${esc(money(e.amount))}</span></button>`;
 }
 function renderPay(){
@@ -572,20 +605,18 @@ $('#f-save').onclick=async()=>{
   if(!x.supplier){w.innerHTML='<div class="warnbox r">חסר שם ספק.</div>';$('#f-supplier').focus();return}
   if(!x.paid&&!x.due){w.innerHTML='<div class="warnbox r">כתבו מתי הכסף יוצא (תאריך הצ\'ק או החיוב), או סמנו שהכסף כבר יצא.</div>';$('#f-due').focus();return}
   if(F.aiPending){w.innerHTML='<div class="warnbox">רגע, עוד קורא את החשבונית…</div>';return}
-  if(F.photoPending){w.innerHTML='<div class="warnbox">רגע, עוד שומר את התמונה…</div>';return}
   const d=findDup(x,F.id);
   if(d&&!F.confirmDup){F.confirmDup=true;w.innerHTML=`<div class="warnbox r"><b>נראה שהחשבונית הזאת כבר נרשמה:</b> ${esc(d.supplier)}, ${esc(money(d.amount))}, ${esc(dShow(d.date))}${d.docNo?', מס׳ '+esc(d.docNo):''}. אם זו בכל זאת חשבונית אחרת, לחצו שוב על אישור.</div>`;$('#f-save').textContent='זו חשבונית אחרת, לשמור';return}
   const rec={...x,id:F.id||'',vat:F.vat??'',items:F.items||[],imageId:F.imageId||'',by:F.by||S.me||'',dup:!!d,paidAt:x.paid?today():''};
-  const isNew=!F.id,btn=$('#f-save');btn.disabled=true;btn.textContent='שומר…';
-  try{take(await api('saveEntry',rec));const m=x.date.slice(0,7),left=budgetOf(m)-spentOf(m);
-    closeForm();S.month=m;show('home');toast(x.type==='credit'?'הזיכוי נשמר והוחזר לתקציב':isNew?`נשמר. נשארו ${round(left)} ל${mShort(m)}`:'השינויים נשמרו');
-  }catch(err){toast('השמירה נכשלה, בדקו את החיבור ונסו שוב');btn.disabled=false;onType(x.type)}
-  btn.disabled=false;
+  const isNew=!F.id,f=F;if(!rec.id)rec.id=uid();
+  queue('saveEntry',rec,!rec.imageId&&f.photoB64?{photo:f.photoB64}:null,f.photoPending?f.photoP:null);
+  const m=x.date.slice(0,7),left=budgetOf(m)-spentOf(m);
+  closeForm();S.month=m;show('home');toast(x.type==='credit'?'הזיכוי נשמר והוחזר לתקציב':isNew?`נשמר. נשארו ${round(left)} ל${mShort(m)}`:'השינויים נשמרו');
 };
 $('#f-del').onclick=async()=>{const b=$('#f-del');if(!b.dataset.arm){b.dataset.arm=1;b.textContent='בטוח? לחצו שוב למחיקה';return}
-  b.disabled=true;try{take(await api('deleteEntry',F.id));closeForm();toast('הרשומה נמחקה')}catch(e){toast('המחיקה נכשלה')}b.disabled=false};
+  queue('deleteEntry',F.id);closeForm();toast('הרשומה נמחקה')};
 $('#list').addEventListener('click',e=>{const r=e.target.closest('[data-id]');if(!r)return;const x=S.entries.find(z=>z.id===r.dataset.id);if(x)openForm(x)});
-$('#paylist').addEventListener('click',async e=>{const b=e.target.closest('[data-paid]');if(!b)return;b.disabled=true;b.textContent='…';try{take(await api('markPaid',b.dataset.paid));toast('סומן כשולם')}catch(err){b.disabled=false;b.textContent='שולם';toast('לא הצלחתי לעדכן')}});
+$('#paylist').addEventListener('click',async e=>{const b=e.target.closest('[data-paid]');if(!b)return;queue('markPaid',b.dataset.paid);toast('סומן כשולם')});
 $('#b-manual').onclick=()=>openForm({},{title:'הוספה ידנית'});
 $('#alerts').addEventListener('click',e=>{if(e.target.id==='gopack'){LS.set('packseen',addMonth(curMonth(),-1));show('hist');setTimeout(()=>$('#packs').scrollIntoView({behavior:'smooth'}),100)}});
 
@@ -908,10 +939,11 @@ async function handlePhoto(file,cv,q){
   let url;try{url=await scanFile(file,cv,q)}catch(e){try{url=file?await shrink(file):cv.toDataURL("image/jpeg",.82)}catch(x){toast('לא הצלחתי לפתוח את התמונה');return}}
   if(!url)return;
   openForm({},{preview:url,msg:S.hasKey?'שומר וקורא את החשבונית… זה לוקח כמה שניות. אפשר כבר להתחיל למלא.':'שומר את התמונה… מלאו את הפרטים מהחשבונית.',busy:true});
-  const f=F;f.aiPending=S.hasKey;f.photoPending=true;
+  const f=F;f.aiPending=S.hasKey;f.photoPending=true;f.photoB64=url.split(',')[1];
   // save the full scan and read a smaller copy at the same time (two requests in parallel)
   const save=api('photo',{b64:url.split(',')[1],noai:S.hasKey}).then(r=>{f.imageId=r.imageId;f.photoPending=false;if(!S.hasKey&&F===f){$('#shotspin').hidden=true;$('#shotmsg').textContent='התמונה נשמרה. מלאו את הפרטים מהחשבונית.'}return r})
-    .catch(e=>{f.photoPending=false;if(F===f)$('#fwarn').innerHTML='<div class="warnbox">לא הצלחתי לשמור את התמונה. אפשר עדיין לשמור את הרשומה.</div>'});
+    .catch(e=>{f.photoPending=false;if(F===f&&!S.hasKey){$('#shotspin').hidden=true;$('#shotmsg').textContent='התמונה תישלח לבד כשיהיה חיבור. מלאו את הפרטים.'}});
+  f.photoP=save;
   if(!S.hasKey)return;
   try{
     const small=await smallCopy(url);
@@ -930,7 +962,7 @@ async function handlePhoto(file,cv,q){
     f.items=Array.isArray(a.items)?a.items.filter(i=>i&&i.name).slice(0,40).map(i=>({name:String(i.name),qty:i.qty==null?null:num(i.qty),unitPrice:i.unitPrice==null?null:num(i.unitPrice)})):[];showItems();
     $('#shotmsg').textContent=a.note?String(a.note):'קראתי את החשבונית. בדקו שהסכום נכון ואשרו.';
     const d=findDup(readForm(),null);if(d)$('#fwarn').innerHTML=`<div class="warnbox r"><b>שימו לב:</b> נראה שהחשבונית הזאת כבר נרשמה (${esc(d.supplier)}, ${esc(money(d.amount))}, ${esc(dShow(d.date))}).</div>`;
-  }catch(e){if(F!==f)return;f.aiPending=false;$('#shotspin').hidden=true;$('#shotmsg').textContent='לא הצלחתי לקרוא את החשבונית. מלאו את הפרטים ידנית.'}
+  }catch(e){if(F!==f)return;f.aiPending=false;$('#shotspin').hidden=true;$('#shotmsg').textContent=navigator.onLine===false?'אין חיבור, אז לא קראתי את החשבונית. מלאו סכום וספק, והתמונה תישלח לבד אחר כך.':'לא הצלחתי לקרוא את החשבונית. מלאו את הפרטים ידנית.'}
 }
 // a lighter copy for reading: 1600px is plenty for the AI and uploads 3-4x faster
 function smallCopy(url){return new Promise(ok=>{const im=new Image();im.onload=()=>{const s=Math.min(1,1600/Math.max(im.width,im.height));if(s>=1){ok(url);return}
@@ -965,7 +997,7 @@ $('#s-prev').addEventListener('click',async e=>{
   try{take(await api('saveSales',IMP.map(x=>({...x,by:'ייבוא מהקופה'}))));toast(`נשמרו ${IMP.length} ימי מכירות`);IMP=null;$('#s-prev').innerHTML=''}
   catch(err){toast('השמירה נכשלה');e.target.disabled=false;e.target.textContent='שמירה'}});
 $('#s-add').onclick=async()=>{const d=$('#s-date').value,a=num($('#s-amt').value);if(!d||!(a>0)){toast('בחרו תאריך וכתבו סכום');return}
-  try{take(await api('saveSale',{date:d,amount:a,by:S.me}));$('#s-amt').value='';toast('המכירות נשמרו')}catch(e){toast('השמירה נכשלה')}};
+  queue('saveSale',{date:d,amount:a,by:S.me});$('#s-amt').value='';toast('המכירות נשמרו')};
 $('#c-save').onclick=async()=>{const c={budget:num($('#c-budget').value)||130000,overrides:{...(S.cfg.overrides||{})},caps:{}};
   const o=$('#c-over').value;if(o==='')delete c.overrides[S.month];else c.overrides[S.month]=num(o);
   CATS.forEach((k,i)=>{const v=num($('#cap'+i).value);if(v>0)c.caps[k]=v});
@@ -999,7 +1031,7 @@ function autoPack(){if(autoPackTried||!S.loaded)return;autoPackTried=true;const 
   if(has&&(!p||stale))makePack(pm,true)}
 
 /* ---------- boot ---------- */
-function startApp(){$('#whoGate').hidden=true;$('#pinGate').hidden=true;$('#app').hidden=false;render();
+async function startApp(){await outReady;renderSync();setTimeout(flush,500);$('#whoGate').hidden=true;$('#pinGate').hidden=true;$('#app').hidden=false;render();
   if(!S.loaded){let c=null;try{c=JSON.parse(localStorage.getItem('kb_data')||'null')}catch(e){}
     if(c){take(c,true);S.cachedView=true;refresh(true)}else{$('#loading').hidden=false;refresh().finally(()=>$('#loading').hidden=true)}}}
 document.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{S.me=b.dataset.who;LS.set('who',S.me);startApp()});
